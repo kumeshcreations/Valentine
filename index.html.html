@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Will You Be My Valentine?</title>
+<style>
+:root{--red:#e31b23;--black:#0b0b0b;--white:#ffffff}
+html,body{height:100%;margin:0}
+body{background:linear-gradient(120deg,#000,#2b0004);overflow:hidden;color:var(--white);display:flex;align-items:center;justify-content:center;font-family:'Segoe UI',sans-serif}
+.hearts{position:fixed;inset:0;pointer-events:none;z-index:0}
+.heart{position:absolute;color:var(--red);font-size:20px;animation:float 12s linear infinite;opacity:.8}
+@keyframes float{from{transform:translateY(110vh)}to{transform:translateY(-10vh)}}
+.card{z-index:5;background:rgba(0,0,0,.65);padding:26px;border-radius:18px;text-align:center;max-width:420px;width:92%;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+.step{display:none}
+.step.active{display:block}
+button{padding:10px 18px;border-radius:10px;border:0;cursor:pointer;font-weight:700}
+.choice-yes{background:var(--red);color:#fff}
+.choice-no{background:#fff;color:#000;position:absolute}
+#wmark{position:fixed;right:10px;bottom:8px;font-size:12px;opacity:.5;user-select:none;z-index:30}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;z-index:20}
+.ad{background:#200;padding:20px 22px;border-radius:14px;text-align:center;max-width:340px}
+.admin-panel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;background:rgba(0,0,0,0.9);color:var(--white);padding:18px;border-radius:12px;max-width:90%;width:520px;max-height:80vh;overflow:auto;box-shadow:0 12px 40px rgba(0,0,0,.6);display:none}
+.admin-panel header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.admin-list{font-family:monospace;white-space:pre-wrap;font-size:14px}
+.admin-controls{display:flex;gap:8px}
+.small-btn{padding:8px 10px;border-radius:8px;font-size:13px}
+</style>
+</head>
+<body>
+
+<div class="hearts" id="hearts"></div>
+
+<div class="card">
+  <div id="step1" class="step active">
+    <h2>💘 Welcome, Beautiful Heart 💘</h2>
+    <p>Write your name to unlock a little world made of hearts, whispers, and magic…</p>
+    <p><em>Your story starts here 💌</em></p>
+    <input id="nameInput" placeholder="Your name" autofocus/>
+    <br><br><button id="startBtn">Enter</button>
+  </div>
+
+  <div id="step2" class="step">
+    <h2>💞 Will you be my Valentine? 💞</h2>
+    <button id="yesBtn" class="choice-yes">Yes 💖</button>
+    <button id="noBtn" class="choice-no">No 🙈</button>
+  </div>
+
+  <div id="step3" class="step">
+    <h2>💖 You Said YES 💖</h2>
+    <p id="msg"></p>
+  </div>
+</div>
+
+<!-- Heart-touching + funny overlay (shown when idle or many NO clicks) -->
+<div id="overlay" class="overlay" style="display:none">
+  <div class="ad">
+    <h3>Hey... don't ghost me 💔🤣</h3>
+    <p id="overlayText">
+      Oops — looks like someone’s playing a tiny game of hide & seek with feelings.
+      If your heart is shy, that's totally fine — but don’t leave it hanging.  
+      Come back, or press "Don't show again" and we’ll stop bugging you. 💌
+    </p>
+    <div style="margin-top:10px;display:flex;gap:8px;justify-content:center">
+      <button id="retryBtn">Come back</button>
+      <button id="neverBtn">Don't show again</button>
+    </div>
+  </div>
+</div>
+
+<!-- Hidden watermark (also tap area for mobile admin) -->
+<div id="wmark">CK</div>
+
+<!-- On-page admin panel (hidden) -->
+<div id="adminPanel" class="admin-panel" role="dialog" aria-hidden="true">
+  <header>
+    <strong>Admin — Valentine Names (Live)</strong>
+    <div class="admin-controls">
+      <button id="adminClose" class="small-btn">Close</button>
+      <button id="disableOverlayForMe" class="small-btn">Hide overlay (me)</button>
+      <button id="refreshBtn" class="small-btn">Refresh</button>
+    </div>
+  </header>
+  <div id="adminList" class="admin-list">Loading...</div>
+</div>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+<script>
+/* =========================
+   CONFIG — keep DB the same
+   ========================= */
+const firebaseConfig = {
+  apiKey: "AIzaSyBslXQClcXCypDk0rI-PmDXXVLaEDuw28o",
+  authDomain: "kumesh-vtine.firebaseapp.com",
+  databaseURL: "https://kumesh-vtine-default-rtdb.firebaseio.com",
+  projectId: "kumesh-vtine",
+  storageBucket: "kumesh-vtine.firebasestorage.app",
+  messagingSenderId: "301090483088",
+  appId: "1:301090483088:web:983a7cc34942ddb35ee115"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+const ref = db.ref("valentine_names"); // exact same path
+
+/* ============
+   UI elements
+   ============ */
+const step1 = document.getElementById('step1'),
+      step2 = document.getElementById('step2'),
+      step3 = document.getElementById('step3'),
+      nameInput = document.getElementById('nameInput'),
+      startBtn = document.getElementById('startBtn'),
+      yesBtn = document.getElementById('yesBtn'),
+      noBtn = document.getElementById('noBtn'),
+      msg = document.getElementById('msg'),
+      overlay = document.getElementById('overlay'),
+      retryBtn = document.getElementById('retryBtn'),
+      neverBtn = document.getElementById('neverBtn'),
+      wmark = document.getElementById('wmark'),
+      adminPanel = document.getElementById('adminPanel'),
+      adminList = document.getElementById('adminList'),
+      adminClose = document.getElementById('adminClose'),
+      disableOverlayForMe = document.getElementById('disableOverlayForMe'),
+      refreshBtn = document.getElementById('refreshBtn');
+
+let userKey = null;
+let overlayShownFlag = localStorage.getItem('val_overlay_shown') === '1';
+let saidYesFlag = localStorage.getItem('val_said_yes') === '1';
+let noClicksLocal = 0;
+
+/* ============
+   Helpers
+   ============ */
+function show(stepNumber){
+  [step1,step2,step3].forEach(s=>s.classList.remove('active'));
+  [step1,step2,step3][stepNumber-1].classList.add('active');
+  if(stepNumber===2) startIdle();
+}
+
+/* Idle overlay logic:
+   - wait 30s of activity; show overlay only if not already shown and user hasn't said YES
+   - once overlay shown on this device, don't show again (persisted)
+*/
+let idleTimer = null;
+function startIdle(){
+  clearTimeout(idleTimer);
+  if (overlayShownFlag || saidYesFlag) return;
+  idleTimer = setTimeout(() => {
+    if (!overlayShownFlag && !saidYesFlag) {
+      overlay.style.display = 'flex';
+      overlayShownFlag = true;
+      localStorage.setItem('val_overlay_shown', '1');
+    }
+  }, 30000);
+}
+function resetIdle(){ startIdle(); }
+
+document.addEventListener('mousemove', resetIdle);
+document.addEventListener('keypress', resetIdle);
+document.addEventListener('click', resetIdle);
+
+/* ============
+   Start / create user entry
+   ============ */
+startBtn.onclick = ()=>{
+  const name = nameInput.value.trim();
+  if(!name) return;
+  // create a push key then set initial data
+  userKey = ref.push().key;
+  ref.child(userKey).set({
+    name,
+    yes: 0,
+    no: 0,
+    time: new Date().toLocaleString()
+  }, err=>{
+    if(err) console.warn('DB write error', err);
+    show(2);
+  });
+};
+
+/* ============
+   YES / NO behavior
+   - Use transactions for atomic increments so live counts are accurate.
+   - After YES, never show overlay for this user (persist)
+   - After NO many times -> show overlay (but only once per device)
+   ============ */
+yesBtn.onclick = ()=>{
+  if(!userKey) return alert("Enter your name first");
+  // atomically increment yes
+  const yesRef = ref.child(userKey).child('yes');
+  yesRef.transaction(current => (current||0)+1)
+    .then(()=> {
+      localStorage.setItem('val_said_yes','1');
+      saidYesFlag = true;
+      overlay.style.display = 'none';
+      show(3);
+      // show the heartfelt-yet-funny yes message
+      msg.textContent = `${nameInput.value}, you have no idea how special this moment is to me. From this second on, every heartbeat gets a little sillier and every smile a little brighter. Thank you for choosing this tiny love riot. Happy Valentine’s Day 💖🌹✨`;
+    })
+    .catch(err => console.error(err));
+};
+
+noBtn.onclick = ()=>{
+  if(!userKey) return alert("Enter your name first");
+  const noRef = ref.child(userKey).child('no');
+  noRef.transaction(current => (current||0)+1)
+    .then(()=> {
+      noClicksLocal++;
+      // playful dodge behavior
+      try {
+        const rect = step2.getBoundingClientRect();
+        const maxLeft = Math.max(0, rect.width - noBtn.offsetWidth - 8);
+        const maxTop = Math.max(0, rect.height - noBtn.offsetHeight - 8);
+        noBtn.style.left = Math.random()*maxLeft+'px';
+        noBtn.style.top = Math.random()*maxTop+'px';
+      } catch(e){}
+      if(noClicksLocal >= 5 && !overlayShownFlag && !saidYesFlag) {
+        overlay.style.display = 'flex';
+        overlayShownFlag = true;
+        localStorage.setItem('val_overlay_shown','1');
+      }
+    })
+    .catch(err => console.error(err));
+};
+
+/* Overlay buttons */
+retryBtn.onclick = ()=>{
+  overlay.style.display = 'none';
+  startIdle();
+};
+neverBtn.onclick = ()=>{
+  overlay.style.display = 'none';
+  overlayShownFlag = true;
+  localStorage.setItem('val_overlay_shown','1');
+};
+
+/* Heart animation */
+setInterval(()=>{
+  const h = document.createElement('div');
+  h.className='heart';
+  h.textContent='❤';
+  h.style.left = Math.random()*100+'%';
+  h.style.fontSize = (12 + Math.random()*30) + 'px';
+  h.style.animationDuration = (6 + Math.random()*8) + 's';
+  document.getElementById('hearts').appendChild(h);
+  setTimeout(()=> h.remove(), 14000);
+}, 250);
+
+
+/* =========================
+   Admin access (safe & hidden)
+   - Mobile: tap CK watermark 7 times
+   - Desktop: press keys 'k' then 'c' in sequence quickly (no Ctrl so browser doesn't hijack)
+   - After entering password, admin panel appears with LIVE data (ref.on)
+   ========================= */
+let tapCount = 0;
+wmark.addEventListener('click', ()=>{
+  tapCount++;
+  if(tapCount >= 7){
+    tapCount = 0;
+    openAdminPrompt();
+  }
+});
+
+// Desktop key-sequence detector: press 'k' then 'c' within 1500ms
+let lastKey = null;
+let keyTimer = null;
+document.addEventListener('keydown', (e)=>{
+  const k = e.key.toLowerCase();
+  if(lastKey === null && k === 'k'){
+    lastKey = 'k';
+    clearTimeout(keyTimer);
+    keyTimer = setTimeout(()=> lastKey = null, 1500);
+  } else if(lastKey === 'k' && k === 'c'){
+    lastKey = null;
+    clearTimeout(keyTimer);
+    openAdminPrompt();
+  } else {
+    // reset if any other key
+    lastKey = null;
+  }
+});
+
+function openAdminPrompt(){
+  const pass = prompt("Admin password:");
+  if(pass !== "kumesh@123@") return alert("Wrong password");
+  openAdminPanel();
+}
+
+/* Admin panel logic:
+   - show panel
+   - subscribe to live updates with ref.on('value')
+   - display Name | YES | NO | Time for each entry
+*/
+let adminListener = null;
+function openAdminPanel(){
+  adminPanel.style.display = 'block';
+  adminPanel.setAttribute('aria-hidden','false');
+  // once admin opened, set overlaySeen for this device so admin won't be bothered
+  overlayShownFlag = true;
+  localStorage.setItem('val_overlay_shown','1');
+
+  // attach live listener (if already attached, keep it)
+  if(adminListener) return;
+  adminListener = ref.on('value', snap=>{
+    let out = '';
+    // build text lines; also include total counts at top
+    let totalYes = 0, totalNo = 0, totalCount = 0;
+    snap.forEach(child => {
+      const v = child.val();
+      totalYes += (v.yes||0);
+      totalNo += (v.no||0);
+      totalCount++;
+    });
+    out += `Total entries: ${totalCount}   Total YES: ${totalYes}   Total NO: ${totalNo}\n\n`;
+    snap.forEach(child => {
+      const v = child.val();
+      out += `• ${v.name} | YES:${v.yes||0} | NO:${v.no||0} | ${v.time}\n`;
+    });
+    adminList.textContent = out || 'No data yet';
+  });
+}
+
+/* Admin panel controls */
+adminClose.onclick = ()=>{
+  adminPanel.style.display = 'none';
+  adminPanel.setAttribute('aria-hidden','true');
+};
+refreshBtn.onclick = ()=>{
+  // small manual refresh by re-reading snapshot once
+  ref.once('value', snap=>{
+    let out = '';
+    let totalYes = 0, totalNo = 0, totalCount = 0;
+    snap.forEach(child => {
+      const v = child.val();
+      totalYes += (v.yes||0);
+      totalNo += (v.no||0);
+      totalCount++;
+    });
+    out += `Total entries: ${totalCount}   Total YES: ${totalYes}   Total NO: ${totalNo}\n\n`;
+    snap.forEach(child => {
+      const v = child.val();
+      out += `• ${v.name} | YES:${v.yes||0} | NO:${v.no||0} | ${v.time}\n`;
+    });
+    adminList.textContent = out || 'No data yet';
+  });
+};
+disableOverlayForMe.onclick = ()=>{
+  overlayShownFlag = true;
+  localStorage.setItem('val_overlay_shown','1');
+  alert("Overlay will not show on this device anymore.");
+};
+
+/* When admin panel is closed we keep the listener active (so re-opening is instant).
+   If you want the listener removed when closed to save reads, we can remove it.
+*/
+
+/* Ensure overlay never shows if user previously said YES */
+if(localStorage.getItem('val_said_yes') === '1') {
+  saidYesFlag = true;
+  overlayShownFlag = true;
+}
+
+/* initial idle start on load */
+startIdle();
+
+</script>
+</body>
+</html>
